@@ -25,8 +25,8 @@ function Home() {
 
 createRoot(document.getElementById('root')).render(
   <BrowserRouter>
-    <header><Link to="/"><b className="logo">G</b><span><strong>Google</strong><small>Employee Canteen Feedback Portal</small></span></Link></header>
+       <header><Link to="/"><img className="logo" src="/logo.svg" alt="Yash Group of Industries logo"/><span><strong>Yash Group of Industries</strong><small>Employee Canteen Feedback Portal</small></span></Link></header>
     <main><Routes><Route path="/feedback" element={<Feedback/>}/><Route path="/admin" element={<Admin/>}/><Route path="*" element={<Home/>}/></Routes></main>
-    <footer>Demo project. Not an official or authorised Google service.</footer>
+        <footer>© 2026 Yash Group of Industries and <a href="https://portfolio-self-five-encod0w1lx.vercel.app/" target="_blank" rel="noreferrer">YIS</a>. All rights reserved.</footer>
   </BrowserRouter>
 );
