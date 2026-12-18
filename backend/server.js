@@ -11,9 +11,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import fs from 'fs/promises';
 import { body, validationResult } from 'express-validator';
-import { Feedback, Admin, DEPARTMENTS, QUALITY, MEALS } from './models.js';
+import { Feedback, Admin, Employee, DEPARTMENTS, QUALITY, MEALS } from './models.js';
 import adminRoutes from './admin.js';
-
 import dns from 'node:dns';
 dns.setServers(['8.8.8.8', '1.1.1.1']);
 
@@ -38,10 +37,18 @@ const check = (req, res, next) => {
 const identity = field => body(field).if(body('anonymous').equals('false'))
   .isString().trim().isLength({ min: 2, max: 80 }).withMessage(`Enter a valid ${field === 'employeeName' ? 'name' : 'punching number'}.`);
 
+// Fills in the employee name from the uploaded list
+app.get('/api/employee/:number', limit(500), async (req, res, next) => {
+  try {
+    const e = await Employee.findOne({ punchingNumber: String(req.params.number).trim().toUpperCase() }).lean();
+    e ? res.json({ name: e.name }) : res.status(404).json({ message: 'Your punching number is not valid.' });
+  } catch (err) { next(err); }
+});
+
 // Large limit: a whole office may share one IP address
 app.post('/api/feedback', limit(200), upload.single('photo'),
   body('anonymous').isIn(['true','false']),
-  identity('punchingNumber'), identity('employeeName'),
+  identity('punchingNumber'),
   body('department').isIn(DEPARTMENTS).withMessage('Choose a department.'),
   body('overallRating').isInt({ min: 1, max: 5 }).withMessage('Choose a star rating.'),
   body('foodQuality').isIn(QUALITY).withMessage('Choose the food quality.'),
@@ -53,6 +60,12 @@ app.post('/api/feedback', limit(200), upload.single('photo'),
     try {
       const b = req.body, anonymous = b.anonymous === 'true';
       if (await Feedback.exists({ idempotencyKey: b.idempotencyKey })) return res.json({ success: true });
+      let who = {};
+      if (!anonymous) { // the name always comes from the employee list, never from the browser
+        const emp = await Employee.findOne({ punchingNumber: b.punchingNumber.trim().toUpperCase() }).lean();
+        if (!emp) return res.status(400).json({ message: 'Your punching number is not valid.' });
+        who = { punchingNumber: emp.punchingNumber, employeeName: emp.name };
+      }
       let uploadedPhoto;
       if (req.file) {
         // Re-encoding rejects fake images and strips EXIF data such as GPS
@@ -63,7 +76,7 @@ app.post('/api/feedback', limit(200), upload.single('photo'),
         await fs.writeFile(`uploads/${uploadedPhoto}`, image);
       }
       await Feedback.create({
-        ...(anonymous ? {} : { punchingNumber: b.punchingNumber, employeeName: b.employeeName }),
+        ...who,
         anonymous, department: b.department, overallRating: Number(b.overallRating), foodQuality: b.foodQuality,
         mealType: b.mealType, suggestions: b.suggestions, uploadedPhoto, idempotencyKey: b.idempotencyKey
       });

@@ -17,8 +17,23 @@ export default function Feedback() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const key = useRef(crypto.randomUUID());
+  const [lookup, setLookup] = useState(''); // '', checking, ok, bad, error
   const set = (name, value) => setForm(f => ({ ...f, [name]: value }));
   const field = name => ({ value: form[name], required: true, onChange: e => set(name, e.target.value) });
+
+  // Type the punching number in any letter case; the name fills in by itself
+  useEffect(() => {
+    const n = form.punchingNumber.trim().toUpperCase();
+    set('employeeName', '');
+    if (n.length < 8) return setLookup('');
+    if (!/^AF\d{6}$/.test(n)) return setLookup('bad');
+    setLookup('checking');
+    const c = new AbortController();
+    const t = setTimeout(() => axios.get(`/api/employee/${n}`, { signal: c.signal })
+      .then(r => { set('employeeName', r.data.name); setLookup('ok'); })
+      .catch(e => { if (!axios.isCancel(e)) setLookup(e.response?.status === 404 ? 'bad' : 'error'); }), 300);
+    return () => { clearTimeout(t); c.abort(); };
+  }, [form.punchingNumber]);
 
   useEffect(() => {
     if (!photo) return setPreview('');
@@ -39,6 +54,7 @@ export default function Feedback() {
   async function submit(e) {
     e.preventDefault();
     if (busy) return;
+    if (!form.anonymous && lookup !== 'ok') return setError('Enter a valid punching number to continue.');
     if (!form.overallRating) return setError('Choose a star rating.');
     const data = new FormData();
     Object.entries(form).forEach(([k, v]) => {
@@ -63,8 +79,10 @@ export default function Feedback() {
     {form.anonymous
       ? <p className="note">Your name and punching number are not sent, so this feedback can’t be linked back to you. Your department is still recorded, and anything visible in your text or photo can be seen.</p>
       : <>
-        <label>Punching Number<input {...field('punchingNumber')} minLength="2" placeholder="Enter your employee punching number"/></label>
-        <label>Employee Name<input {...field('employeeName')} minLength="2" placeholder="Enter your full name"/></label>
+        <label>Punching Number<input {...field('punchingNumber')} minLength="2" autoCapitalize="characters" placeholder="Example: AF350032" style={lookup === 'bad' ? { borderColor: '#c5221f' } : undefined}/></label>
+        {lookup === 'bad' && <p className="error" role="alert">Your punching number is not valid.</p>}
+        {lookup === 'error' && <p className="error" role="alert">Could not check the number. Please try again.</p>}
+        <label>Employee Name<input value={form.employeeName} readOnly placeholder={lookup === 'checking' ? 'Checking…' : 'Appears automatically'}/></label>
       </>}
     <label>Department<select {...field('department')}><option value="">Select department</option>{departments.map(d => <option key={d}>{d}</option>)}</select></label>
 

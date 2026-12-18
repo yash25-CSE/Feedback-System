@@ -7,7 +7,7 @@ const Recommendation = mongoose.model('Recommendation', new mongoose.Schema({
   key: { type: String, unique: true }, status: { type: String, default: 'Pending' },
   team: String, notes: String, reviewDate: Date
 }, { timestamps: true }));
-const Activity = mongoose.model('AdminActivity', new mongoose.Schema({ adminId: String, action: String }, { timestamps: true }));
+export const Activity = mongoose.model('AdminActivity', new mongoose.Schema({ adminId: String, action: String }, { timestamps: true }));
 
 const MIN = 5; // fewer matching responses than this never produces a finding
 const DAY = 864e5;

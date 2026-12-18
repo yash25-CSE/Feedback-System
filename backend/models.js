@@ -26,3 +26,8 @@ export const Admin = mongoose.model('Admin', new mongoose.Schema({
   passwordHash: { type: String, required: true },
   role: { type: String, default: 'admin' }
 }, { timestamps: true }));
+
+export const Employee = mongoose.model('Employee', new mongoose.Schema({
+  punchingNumber: { type: String, unique: true, required: true },
+  name: { type: String, required: true }
+}, { timestamps: true }));

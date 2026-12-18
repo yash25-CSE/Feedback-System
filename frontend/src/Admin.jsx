@@ -30,6 +30,7 @@ export default function Admin() {
   const [summary, setSummary] = useState(null);
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
+  const [sheetMsg, setSheetMsg] = useState('');
 
   const fail = e => e.response?.status === 401 ? setSignedIn(false) : setError(e.response?.data?.message || 'Could not reach the server.');
 
@@ -62,6 +63,18 @@ export default function Admin() {
   }
   const update = (id, change) => axios.patch(`/api/admin/feedback/${id}`, change).then(() => load()).catch(fail);
   const filter = (k, v) => setQuery(q => ({ ...q, [k]: v, page: 1 }));
+  async function uploadSheet(e) {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const data = new FormData();
+    data.append('file', file);
+    setSheetMsg('Uploading…');
+    try {
+      const r = (await axios.post('/api/admin/employees/upload', data, { timeout: 90000 })).data;
+      setSheetMsg(`Done: ${r.added} added, ${r.updated} updated, ${r.unchanged} unchanged, ${r.skipped} skipped. Employees in list: ${r.total}.`);
+    } catch (err) { err.response?.status === 401 ? fail(err) : setSheetMsg(err.response?.data?.message || 'Upload failed. Try again.'); }
+  }
 
   if (!signedIn) return <form onSubmit={login}>
     <h1>Canteen Administration</h1>
@@ -98,6 +111,12 @@ export default function Admin() {
       <Chart title="Food quality" data={summary.quality} value="count"/>
       <Chart title="Responses by department" data={summary.departments} value="count"/>
     </>}
+    <section className="panel">
+      <h2>Employee list</h2>
+      <p>Upload an Excel (.xlsx) sheet with Punching Number in column A and Name in column B. New numbers are added, changed names are replaced, and identical rows are ignored.</p>
+      <input type="file" accept=".xlsx" onChange={uploadSheet}/>
+      {sheetMsg && <p role="status">{sheetMsg}</p>}
+    </section>
     <Insights query={query}/>
     <h2>Feedback ({list.total})</h2>
     {!list.total && <p>No feedback matches these filters.</p>}

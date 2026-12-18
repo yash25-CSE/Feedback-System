@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
+import multer from 'multer';
+import ExcelJS from 'exceljs';
 import path from 'path';
-import { Feedback, DEPARTMENTS, QUALITY, MEALS } from './models.js';
-import insights from './insights.js';
+import { Feedback, Employee, DEPARTMENTS, QUALITY, MEALS } from './models.js';
+import insights, { Activity } from './insights.js';
 
 const router = Router();
 export default router;
@@ -69,3 +71,33 @@ router.get('/photo/:name', (req, res) => {
   if (!/^[a-f\d-]{36}\.webp$/i.test(req.params.name)) return res.sendStatus(404);
   res.sendFile(path.resolve('uploads', req.params.name), err => err && !res.headersSent && res.sendStatus(404));
 });
+
+// Excel sheet with Punching Number (column A) and Name (column B)
+const sheetUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } });
+const ID = /^AF\d{6}$/;
+
+router.post('/employees/upload',
+  (req, res, next) => sheetUpload.single('file')(req, res, err => err ? res.status(400).json({ message: 'Upload one Excel (.xlsx) file under 2 MB.' }) : next()),
+  wrap(async (req, res) => {
+    if (!req.file || !/\.xlsx$/i.test(req.file.originalname)) return res.status(400).json({ message: 'Upload an Excel (.xlsx) file.' });
+    const book = new ExcelJS.Workbook();
+    try { await book.xlsx.load(req.file.buffer); } catch { return res.status(400).json({ message: 'That file could not be read as an Excel sheet.' }); }
+    const sheet = book.worksheets[0];
+    if (!sheet || sheet.rowCount > 20000) return res.status(400).json({ message: 'The sheet is empty or has too many rows.' });
+
+    const rows = new Map(), skipped = [];
+    sheet.eachRow((row, n) => {
+      const id = String(row.getCell(1).text).trim().toUpperCase(), name = String(row.getCell(2).text).trim().replace(/\s+/g, ' ');
+      if (n === 1 && !ID.test(id)) return; // header row
+      ID.test(id) && name ? rows.set(id, name) : skipped.push(n);
+    });
+    if (!rows.size) return res.status(400).json({ message: 'No valid rows found. Column A needs punching numbers like AF350032 and column B the names.' });
+
+    const old = new Map((await Employee.find({ punchingNumber: { $in: [...rows.keys()] } }).lean()).map(e => [e.punchingNumber, e.name]));
+    const changes = [...rows].filter(([id, name]) => old.get(id) !== name);
+    if (changes.length) await Employee.bulkWrite(changes.map(([id, name]) => ({ updateOne: { filter: { punchingNumber: id }, update: { $set: { name } }, upsert: true } })));
+    const added = changes.filter(([id]) => !old.has(id)).length;
+    const result = { added, updated: changes.length - added, unchanged: rows.size - changes.length, skipped: skipped.length, skippedRows: skipped.slice(0, 10), total: await Employee.countDocuments() };
+    await Activity.create({ adminId: req.admin.id, action: `Uploaded employee sheet: ${added} added, ${changes.length - added} updated` });
+    res.json(result);
+  }));
